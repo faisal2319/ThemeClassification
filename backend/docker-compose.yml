@@ -1,0 +1,76 @@
+version: '3.8'
+
+services:
+  fastapi:
+    build:
+      context: .
+      dockerfile: Dockerfile.fastapi
+    ports:
+      - "8000:8000"
+    volumes:
+      - .:/app
+    environment:
+      - CELERY_BROKER_URL=redis://redis:6379/0
+      - CELERY_RESULT_BACKEND=redis://redis:6379/0
+      - ASYNC_DATABASE_URL=postgresql+asyncpg://postgres:password@postgres:5432/classification_db
+      - SYNC_DATABASE_URL=postgresql://postgres:password@postgres:5432/classification_db
+      - OPENAI_API_KEY=
+      - app-network
+
+  celery:
+    build:
+      context: .
+      dockerfile: Dockerfile.celery
+    volumes:
+      - .:/app
+    environment:
+      - CELERY_BROKER_URL=redis://redis:6379/0
+      - CELERY_RESULT_BACKEND=redis://redis:6379/0
+      - SYNC_DATABASE_URL=postgresql://postgres:password@postgres:5432/classification_db
+      - OPENAI_API_KEY=
+      - SENTENCE_TRANSFORMERS_HOME=/tmp/sentence_transformers
+      - PYTORCH_TRANSFORMERS_CACHE=/tmp/transformers_cache
+    depends_on:
+      - redis
+      - postgres
+    networks:
+      - app-network
+    deploy:
+      resources:
+        limits:
+          cpus: '6.0'
+          memory: 8G
+        reservations:
+          cpus: '4.0'
+          memory: 4G
+    tmpfs:
+      - /tmp:size=1g
+
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+    networks:
+      - app-network
+
+  postgres:
+    image: postgres:15-alpine
+    environment:
+      - POSTGRES_DB=classification_db
+      - POSTGRES_USER=postgres
+      - POSTGRES_PASSWORD=password
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./database/init.sql:/docker-entrypoint-initdb.d/init.sql
+    networks:
+      - app-network
+
+networks:
+  app-network:
+    driver: bridge
+
+volumes:
+  redis_data:
+  postgres_data:
